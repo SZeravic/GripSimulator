@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Grip Simulator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1318'/%3E%3Crect x='6' y='6' width='20' height='20' rx='9' fill='none' stroke='%23a9d3c7' stroke-width='2.5'/%3E%3Ccircle cx='20' cy='12' r='3' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Oxanium:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#0f1318;--panel:#171c23;--line:#2b333e;--edge:#5d6876;--fg:#e7eaee;--muted:#9aa4b2;--front:#f0a23c;--ink:#14181e;--ring:#a9d3c7;color-scheme:dark}
+@media (prefers-color-scheme:light){:root{--bg:#edf0f3;--panel:#fff;--line:#d3d9e0;--edge:#8792a0;--fg:#151a21;--muted:#545e6d;--front:#b5650a;--ink:#fff;--ring:#2f7f6e;color-scheme:light}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px 16px;background:var(--bg);color:var(--fg);font:400 16px/1.5 'IBM Plex Sans','Segoe UI',system-ui,sans-serif}
+main{width:100%;max-width:420px}
+svg{display:block;width:72px;height:72px;margin:0 0 20px -6px}
+.dot{transform-origin:36px 36px}
+.busy .dot{animation:round 1.6s linear infinite}
+@keyframes round{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.busy .dot{animation:none}}
+h1{font:600 34px/1 'Chakra Petch','Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.02em;margin:0 0 12px}
+h1 span{color:var(--front)}
+p{margin:0;color:var(--muted)}
+form{margin-top:20px}
+label{display:block;font-weight:500;margin-bottom:6px}
+.row{display:flex;gap:8px}
+input{flex:1;min-width:0;height:44px;padding:0 12px;border:1px solid var(--edge);border-radius:8px;background:var(--panel);color:var(--fg);font:inherit}
+input::placeholder{color:var(--muted);opacity:1}
+button{height:44px;padding:0 18px;border:0;border-radius:8px;background:var(--front);color:var(--ink);font:600 16px/1 'IBM Plex Sans','Segoe UI',system-ui,sans-serif;cursor:pointer}
+button:hover{filter:brightness(1.08)}
+#again{margin-top:20px}
+:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+</style>
+</head>
+<body>
+<main class="busy">
+  <svg viewBox="0 0 72 72" aria-hidden="true"><rect x="8" y="8" width="56" height="56" rx="25" fill="none" stroke="var(--ring)" stroke-width="3"/><circle class="dot" cx="36" cy="18" r="5" fill="var(--fg)"/></svg>
+  <h1>Grip <span>Simulator</span></h1>
+  <p id="say" role="status">Opening …</p>
+  <form id="ask" hidden>
+    <label for="link">Your link</label>
+    <div class="row"><input id="link" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste it here"><button>Open</button></div>
+  </form>
+  <button id="again" type="button" hidden>Try again</button>
+</main>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id), KEPT = 'grip-door', utf = s => new TextEncoder().encode(s), raw = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const TEXT = { wait: 'Opening …', ask: 'This one opens with a personal link. Paste yours here once and this device remembers it.', part: 'That isn’t the whole link. Copy it again, from https to the very end.', shut: 'This link doesn’t open it any more. Ask whoever sent it to you for a new one.', net: 'It didn’t load. Check your connection, then try again.', old: 'This browser is too old for the simulator. Update it, or use a current Chrome, Edge, Firefox or Safari.' };
+  const show = k => { $('say').textContent = TEXT[k]; $('ask').hidden = !/ask|part|shut/.test(k); $('again').hidden = k !== 'net'; document.querySelector('main').className = k === 'wait' ? 'busy' : ''; };
+  const find = s => (/[a-z0-9]{6}-[0-9a-f]{64}(?![0-9a-f])/.exec(String(s || '').toLowerCase()) || [null])[0];
+  const kept = () => { try { return localStorage.getItem(KEPT); } catch (e) { return null; } }, keep = k => { try { localStorage.setItem(KEPT, k); } catch (e) {} };
+  // one's own key + the public half in door.json = the key to the files; a key that isn't on the list any more gives nothing
+  async function unlock(d, key) {
+    const id = key.slice(0, 6), g = d.guests.find(q => q.id === id); if (!g) return null;
+    const S = crypto.subtle, P = { name: 'ECDH', namedCurve: 'P-256' }, own = btoa(String.fromCharCode(...key.slice(7).match(/../g).map(h => parseInt(h, 16)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    try {
+      const me = await S.importKey('jwk', { kty: 'EC', crv: 'P-256', x: g.x, y: g.y, d: own, ext: true }, P, false, ['deriveBits']), them = await S.importKey('jwk', { kty: 'EC', crv: 'P-256', x: d.eph.x, y: d.eph.y, ext: true }, P, false, []);
+      const h = await S.importKey('raw', await S.deriveBits({ name: 'ECDH', public: them }, me, 256), 'HKDF', false, ['deriveKey']), w = await S.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: raw(d.salt), info: utf('grip door ' + id) }, h, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      return await S.importKey('raw', await S.decrypt({ name: 'AES-GCM', iv: raw(g.iv) }, w, raw(g.key)), 'AES-GCM', false, ['decrypt']);
+    } catch (e) { return null; }
+  }
+  let busy = false;
+  async function open(keys) {
+    if (busy) return; if (!window.isSecureContext || !crypto.subtle || typeof DecompressionStream === 'undefined') return show('old'); if (!keys.length) return show('ask'); busy = true; show('wait');
+    try {
+      const r = await fetch('door.json', { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); const d = await r.json(); let ck = null, key; for (key of keys) if (ck = await unlock(d, key)) break; if (!ck) { busy = false; return show('shut'); }
+      const pack = async n => { const q = await fetch(`d/${d.build}/${n}.bin`); if (!q.ok) throw new Error(q.status); const b = new Uint8Array(await q.arrayBuffer()), z = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12), additionalData: utf(d.build + '/' + n) }, ck, b.subarray(12)); return new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))); };
+      const { html, files } = await (await pack(0)).json(); keep(key);
+      window.DOOR = { file: f => pack(files[f]), url: async f => URL.createObjectURL(new Blob([await (await pack(files[f])).arrayBuffer()], { type: 'text/javascript' })) };
+      document.open(); document.write(html); document.close();
+    } catch (e) { busy = false; show('net'); }
+  }
+  // the key leaves the address bar at once, so that nobody passes it on by copying the address
+  function start() { const k = find(location.hash); if (k) history.replaceState(null, '', location.pathname + location.search); open([k, find(kept())].filter(Boolean)); }
+  $('ask').addEventListener('submit', e => { e.preventDefault(); const k = find($('link').value); if (k) open([k]); else show('part'); }); $('again').addEventListener('click', start); addEventListener('hashchange', () => { if (find(location.hash)) start(); }); start();
+})();
+</script>
+</body>
+</html>
